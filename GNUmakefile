@@ -24,6 +24,10 @@ test:
 testacc:
 	TF_ACC=1 go test ./... -v -count=1 -timeout 30m -run '^TestAcc'
 
+# Against a real controller, started in Docker for the run and removed after.
+testacc-docker:
+	./scripts/testacc-docker.sh
+
 lint:
 	golangci-lint run
 
@@ -34,4 +38,4 @@ docs:
 fmt:
 	gofmt -s -w -e .
 
-.PHONY: tools build install test testacc lint docs fmt
+.PHONY: tools build install test testacc testacc-docker lint docs fmt

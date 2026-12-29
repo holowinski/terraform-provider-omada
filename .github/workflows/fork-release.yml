@@ -1,0 +1,110 @@
+# Builds of this fork, one prerelease per push to the `fork-builds` branch:
+# upstream's main plus features not released there yet. This file lives only on
+# that branch and isn't meant for upstream.
+#
+# Unsigned, so not for the Terraform Registry. The tag is created with
+# GITHUB_TOKEN, which doesn't trigger release.yml.
+name: Fork release
+
+on:
+  push:
+    branches: [fork-builds]
+
+permissions: {}
+
+env:
+  # The next upstream patch version. Raise it when the branch moves to a newer
+  # upstream release.
+  BASE_VERSION: "0.15.4"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
+        with:
+          terraform_version: latest
+          terraform_wrapper: false
+      - name: Unit and acceptance tests
+        env:
+          TF_ACC: "1"
+        run: go test ./... -count=1 -timeout 30m
+
+  release:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    # One at a time, so two pushes can't pick the same number.
+    concurrency:
+      group: fork-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Pick the version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          prefix="v${BASE_VERSION}-fork."
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$prefix" \
+            --jq '.[] | .ref + " " + .object.sha')
+          # A re-run must not release the same commit twice.
+          if grep -q " $GITHUB_SHA\$" <<<"$tags"; then
+            echo "::notice::$GITHUB_SHA is already released"
+            exit 0
+          fi
+          last=$(sed -n "s|^refs/tags/$prefix\([0-9][0-9]*\) .*|\1|p" <<<"$tags" | sort -n | tail -1)
+          echo "version=${BASE_VERSION}-fork.$(( ${last:-0} + 1 ))" >> "$GITHUB_OUTPUT"
+
+      # Names and flags as in .goreleaser.yml.
+      - name: Build
+        if: steps.version.outputs.version
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+          CGO_ENABLED: "0"
+          GOOS: linux
+        run: |
+          set -euo pipefail
+          name=terraform-provider-omada
+          mkdir dist
+          for arch in amd64 arm64; do
+            GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$VERSION" \
+              -o "build/$arch/${name}_v$VERSION" .
+            zip -X -j "dist/${name}_${VERSION}_linux_$arch.zip" "build/$arch/${name}_v$VERSION" LICENSE
+          done
+          cd dist
+          sha256sum ./*.zip | sed 's|\./||' | tee "${name}_${VERSION}_SHA256SUMS"
+
+      # Uploaded to a draft and published last, so a release never appears
+      # without its files. It never touches an existing release: lock files pin
+      # the hashes of its files.
+      - name: Publish
+        if: steps.version.outputs.version
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: v${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --draft --prerelease --latest=false --title "$TAG" \
+            --notes "Build of the \`fork-builds\` branch at $GITHUB_SHA. Not an upstream release, and not signed." \
+            dist/*
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false

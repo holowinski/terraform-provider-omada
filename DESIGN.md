@@ -386,7 +386,7 @@ preserved via read-modify-write.
 | `omada_firewall_acl` | CRUD | live | ACL type auto-discovered on import; custom ports/devices sent empty (§5.3); `connection_states` sets gateway `stateMode` 1 + `states` (v6.3) |
 | `omada_firewall_acl_order` | C/I/R/U | live · gateway only | `POST /cmd/acls/modifyIndex`, a permutation of the positions the listed rules already hold; delete is a no-op; `type` restricted to `gateway` until switch/EAP are verified; the rule's own `PUT` ignores `index` (mock reproduces it) |
 | `omada_wlan_group` | CRUD | live | |
-| `omada_mdns_reflector` | CRUD | live | |
+| `omada_mdns_reflector` | CRUD | live · gateway rules without a gateway, see §5.3 | `type = "gateway"` sends an `osg` block with network IDs instead of the `ap` one with VLAN IDs; a site's rules are all of one type |
 | `omada_mdns_profile` | CRUD | live, see §5.3 | separate collection (`/setting/profiles/mdns`) from the reflector rules; controller caps custom profiles per site (5 on dev hardware), reported as `mdnsCustomMaxProfileNum` |
 | `omada_port_profile` | CRUD | live · subset | STP block deep-merged; on v5, create fills in five fields v5.15 will not leave null |
 | `omada_wireless_network` | CRUD | live · subset | `psk` write-only; `vlan_enable` needs `lan_network_id` — see §5.3; `security = 4` + `ppsk_profile_id` (PPSK without RADIUS) **provisional**: `ppskSetting.ppskProfileId` is the Open API spec's name, unconfirmed on the web API |
@@ -829,6 +829,12 @@ that shape rather than inventing a third.
   `-1600`); delete is `DELETE` to the item path. None of this matches
   `ServiceType`'s convention on the same `/setting/profiles/*` family —
   don't assume a sibling endpoint's shape without checking.
+- **`omada_mdns_reflector`** with `type = "gateway"` was tested on controller
+  software 6.3.0.112 with **no gateway adopted**: create, import, update and
+  delete, with VLAN-only networks and the built-in Default one. Not tested:
+  whether a gateway then reflects, and other `interface` networks, which need a
+  gateway to create. The refusals the mock reproduces (`-34523`, `-34525`,
+  `-34527`, `-34531`, `-33758`, `-39460`, `-1001`) were recorded there too.
 - **`omada_site_settings`** models ~45 fields of a large object. Add more the
   same table-driven way. Note `remoteLog` holds only `{enable}` while remote
   logging is off — the syslog server fields appear once enabled, so pinning

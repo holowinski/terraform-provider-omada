@@ -746,8 +746,76 @@ func newMockController(t *testing.T, opts ...mockOption) *httptest.Server {
 		}
 	})
 
-	// Stateful mDNS store (POST create, GET list, PUT /{id}, DELETE).
+	// mDNS custom service profiles, served further down. Declared here because
+	// the rules below refer to them.
+	mdnsProfiles := map[string]map[string]any{
+		"buildIn-1": {"id": "buildIn-1", "name": "AirPlay", "defaultProfile": true,
+			"serviceId": []string{"_airplay._tcp.local", "_raop._tcp.local", "_appletv-v2._tcp.local"}},
+	}
+
+	// Stateful mDNS store (POST create, GET list, PUT /{id}, DELETE). The
+	// refusals are those of controller software 6.3.0.112.
 	mdns := map[string]map[string]any{}
+	// refuseMDNS answers a rule body the controller wouldn't store, and reports
+	// whether it did. id is the rule being updated, empty for a new one.
+	refuseMDNS := func(w http.ResponseWriter, id string, in map[string]any) bool {
+		refuse := func(code int, msg string) bool {
+			writeEnvelope(w, code, msg, nil)
+			return true
+		}
+		const invalid = "Invalid request parameters."
+		ruleType, ok := in["type"].(float64)
+		if !ok {
+			return refuse(-1001, invalid)
+		}
+		if ruleType != 0 && ruleType != 1 {
+			return refuse(-1001, "Parameter [type] should be 0 or 1\n")
+		}
+		block, _ := in[map[float64]string{0: "ap", 1: "osg"}[ruleType]].(map[string]any)
+		profiles, _ := block["profileIds"].([]any)
+		if len(profiles) == 0 {
+			return refuse(-1001, invalid)
+		}
+		if ruleType == 0 {
+			service, _ := block["serviceVlan"].(string)
+			client, _ := block["clientVlan"].(string)
+			if service == "" || client == "" {
+				return refuse(-1001, invalid)
+			}
+			// The client side may be a list or a range, the service side not.
+			if strings.Contains(service, ",") {
+				return refuse(-39460, "The number of VLANs configured for the Service Network VLAN exceeds the limit. The maximum allowed is 1.")
+			}
+		} else {
+			for _, side := range []string{"serviceNetworks", "clientNetworks"} {
+				ids, _ := block[side].([]any)
+				if len(ids) == 0 {
+					return refuse(-1001, invalid)
+				}
+				seen := map[string]bool{}
+				for _, id := range ids {
+					// The same network twice gets this answer too.
+					id, _ := id.(string)
+					if networks[id] == nil || seen[id] {
+						return refuse(-34531, "The LAN Network does not exist. Please create it at Network Config > Network Settings > LAN first.")
+					}
+					seen[id] = true
+				}
+			}
+		}
+		for _, id := range profiles {
+			// Only one built-in profile is seeded; the controller has more.
+			if id, _ := id.(string); mdnsProfiles[id] == nil && !strings.HasPrefix(id, "buildIn-") {
+				return refuse(-33758, "One or more Bonjour Services do not exist.")
+			}
+		}
+		for other, n := range mdns {
+			if other != id && n["name"] == in["name"] {
+				return refuse(-34523, "This mDNS rule name already exists.")
+			}
+		}
+		return false
+	}
 	mdnsNext := 1
 	const mdnsBase = "/abc123/api/v2/sites/site-1/setting/service/mdns"
 	mux.HandleFunc(mdnsBase, func(w http.ResponseWriter, r *http.Request) {
@@ -760,6 +828,16 @@ func newMockController(t *testing.T, opts ...mockOption) *httptest.Server {
 		case http.MethodPost:
 			var in map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&in)
+			if refuseMDNS(w, "", in) {
+				return
+			}
+			for _, n := range mdns {
+				// A site's rules are all of one type.
+				if n["type"] != in["type"] {
+					writeEnvelope(w, -34527, "To prevent network problems, cannot create an mDNS rule of one type when a rule of the other already exists.", nil)
+					return
+				}
+			}
 			id := fmt.Sprintf("mdns-%d", mdnsNext)
 			mdnsNext++
 			in["id"] = id
@@ -784,12 +862,32 @@ func newMockController(t *testing.T, opts ...mockOption) *httptest.Server {
 		case http.MethodDelete:
 			delete(mdns, id)
 			writeEnvelope(w, 0, "", nil)
-		default: // PUT
+		case http.MethodPut:
 			var in map[string]any
 			_ = json.NewDecoder(r.Body).Decode(&in)
+			cur, ok := mdns[id]
+			if !ok {
+				writeEnvelope(w, -34525, "This mDNS rule does not exist.", nil)
+				return
+			}
+			if cur["type"] != in["type"] {
+				writeEnvelope(w, -1001, "Not allowed to modify mdns rule type.", nil)
+				return
+			}
+			// An update without the settings block keeps the stored one.
+			for _, block := range []string{"ap", "osg"} {
+				if in[block] == nil && cur[block] != nil {
+					in[block] = cur[block]
+				}
+			}
+			if refuseMDNS(w, id, in) {
+				return
+			}
 			in["id"] = id
 			mdns[id] = in
-			writeEnvelope(w, 0, "", in)
+			writeEnvelope(w, 0, "", nil)
+		default:
+			writeEnvelope(w, -1600, "Unsupported request path.", nil)
 		}
 	})
 
@@ -2611,10 +2709,6 @@ func newMockController(t *testing.T, opts ...mockOption) *httptest.Server {
 	// built-in so the test can assert the provider reports `defaultProfile`
 	// without trying to manage it. Create answers {"profileId": "..."};
 	// update is PATCH to the item path.
-	mdnsProfiles := map[string]map[string]any{
-		"buildIn-1": {"id": "buildIn-1", "name": "AirPlay", "defaultProfile": true,
-			"serviceId": []string{"_airplay._tcp.local", "_raop._tcp.local", "_appletv-v2._tcp.local"}},
-	}
 	mpNext := 1
 	const mpBase = "/abc123/api/v2/sites/site-1/setting/profiles/mdns"
 	mux.HandleFunc(mpBase, func(w http.ResponseWriter, r *http.Request) {

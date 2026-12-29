@@ -3,21 +3,37 @@
 page_title: "omada_mdns_reflector Resource - omada"
 subcategory: ""
 description: |-
-  Manages an mDNS reflection rule (bridges mDNS/Bonjour discovery between a service VLAN and a client VLAN).
+  Manages an mDNS reflection rule (bridges mDNS/Bonjour discovery between a service VLAN and a client VLAN). The reflecting is done by the access points (type = "ap", set with service_vlan and client_vlan) or by the gateway (type = "gateway", set with service_network_ids and client_network_ids).
+  All rules of a site must be of the same type: the controller refuses to add one of the other.
+  ~> Gateway rules were tested on controller software 6.3.0.112 with no gateway adopted: it accepts, returns and updates them. Whether a gateway then reflects was not tested.
 ---
 
 # omada_mdns_reflector (Resource)
 
-Manages an mDNS reflection rule (bridges mDNS/Bonjour discovery between a service VLAN and a client VLAN).
+Manages an mDNS reflection rule (bridges mDNS/Bonjour discovery between a service VLAN and a client VLAN). The reflecting is done by the access points (`type = "ap"`, set with `service_vlan` and `client_vlan`) or by the gateway (`type = "gateway"`, set with `service_network_ids` and `client_network_ids`).
+
+All rules of a site must be of the same type: the controller refuses to add one of the other.
+
+~> Gateway rules were tested on controller software 6.3.0.112 with no gateway adopted: it accepts, returns and updates them. Whether a gateway then reflects was not tested.
 
 ## Example Usage
 
 ```terraform
+# Reflected by the access points, between two VLANs
 resource "omada_mdns_reflector" "media" {
   name         = "Media to Main"
-  profile_ids  = ["buildIn-1"] # AP profile IDs
+  profile_ids  = ["buildIn-1"] # service profile IDs
   service_vlan = "40"          # where services advertise
   client_vlan  = "10"          # where clients discover
+}
+
+# Reflected by the gateway, between networks
+resource "omada_mdns_reflector" "tv" {
+  name                = "TV to Main"
+  type                = "gateway"
+  profile_ids         = ["buildIn-1"]
+  service_network_ids = [omada_network.iot.id]
+  client_network_ids  = [omada_network.main.id]
 }
 ```
 
@@ -26,15 +42,18 @@ resource "omada_mdns_reflector" "media" {
 
 ### Required
 
-- `client_vlan` (String) VLAN ID where clients discover the services.
 - `name` (String) Rule name.
-- `profile_ids` (List of String) AP profile IDs the reflection applies to (e.g. `buildIn-1`).
-- `service_vlan` (String) VLAN ID where services are advertised.
+- `profile_ids` (List of String) IDs of the service profiles to reflect: built-in ones (e.g. `buildIn-1`) or an `omada_mdns_profile`'s.
 
 ### Optional
 
+- `client_network_ids` (Set of String) IDs of the networks where clients discover the services. Required for `gateway` rules, not allowed for `ap` ones.
+- `client_vlan` (String) VLAN ID where clients discover the services. Required for `ap` rules, not allowed for `gateway` ones.
 - `enable` (Boolean) Whether the rule is enabled.
+- `service_network_ids` (Set of String) IDs of the networks where services are advertised. Required for `gateway` rules, not allowed for `ap` ones.
+- `service_vlan` (String) VLAN ID where services are advertised. Required for `ap` rules, not allowed for `gateway` ones.
 - `site` (String) Site name. Defaults to the primary site. Changing forces replacement.
+- `type` (String) Which device reflects: `ap` or `gateway`. Defaults to `ap`. Changing forces replacement.
 
 ### Read-Only
 

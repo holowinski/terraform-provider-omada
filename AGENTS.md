@@ -52,8 +52,8 @@ development). Then set `OMADA_URL` / `OMADA_USERNAME` / `OMADA_PASSWORD` and run
 ```sh
 make build     # go build -> ./terraform-provider-omada
 make test      # unit tests
-make testacc   # acceptance tests (TF_ACC=1). Uses the in-test mock controller;
-               # set OMADA_* to point at a real controller instead.
+make testacc   # acceptance tests (TF_ACC=1) against the in-test mock controller
+make testacc-docker  # the TestAccDocker tests, against a real controller in Docker
 make lint      # golangci-lint run
 make docs      # regenerate docs/ from schema + examples/ (tfplugindocs)
 make fmt       # gofmt -s -w

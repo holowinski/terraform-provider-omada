@@ -33,6 +33,7 @@ make tools    # installs tfplugindocs + golangci-lint into GOPATH/bin
 make build    # compile the provider binary
 make test     # unit tests
 make testacc  # acceptance tests (TF_ACC=1)
+make testacc-docker  # acceptance tests against a real controller in Docker
 make lint     # golangci-lint
 make docs     # regenerate docs/ from schema + examples/
 make fmt      # gofmt -s -w

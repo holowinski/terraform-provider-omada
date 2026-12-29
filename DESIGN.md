@@ -446,6 +446,7 @@ make tools            # tfplugindocs + golangci-lint into GOPATH/bin
 make build            # compile
 make test             # unit tests
 make testacc          # acceptance tests (TF_ACC=1)
+make testacc-docker   # against a real controller in Docker, see §4.1
 make lint             # golangci-lint
 make docs             # regenerate docs/ from schema + examples/
 ```
@@ -463,6 +464,16 @@ the mock about it**, so the next regression fails in CI rather than on someone's
 network.
 
 ### 4.1 Running against a real controller
+
+**A throwaway one, for what needs no device.** `make testacc-docker` starts the
+controller software in Docker, goes through its first-run setup, runs the
+`TestAccDocker*` tests and removes it, in about a minute. It shows whether the
+controller accepts a payload and what it returns. It has no gateway, switch or
+AP, so it can't show what a device does with the setting, and can't create an
+`interface` network. To try something by hand, `KEEP=1 scripts/testacc-docker.sh`
+leaves it running and prints the login.
+
+**Your own, for the rest.**
 
 Needed only to discover an endpoint or confirm a verb. Point the CLI at a local
 build via `~/.terraformrc`:

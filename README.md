@@ -159,6 +159,9 @@ What this provider deliberately does not do, or cannot yet:
   existing VPN and toggling `enable`.
 - `omada_iot_beacon` create and delete are **unverified** — they need an access
   point with a BLE radio, which the validation environment does not have.
+- `omada_mdns_reflector` rules with `type = "gateway"` were tested on controller
+  software 6.3.0.112 with **no gateway adopted**: the controller accepts, returns
+  and updates them, but whether a gateway then reflects was not tested.
 
 A complete audit — every configuration endpoint found on a controller, and
 whether it is managed, blocked, or out of scope — is in

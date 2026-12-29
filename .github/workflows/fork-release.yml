@@ -1,6 +1,7 @@
-# Builds of this fork, one prerelease per push to the `fork-builds` branch:
-# upstream's main plus features not released there yet. This file lives only on
-# that branch and isn't meant for upstream.
+# Builds of this fork, one prerelease per push to `main`: upstream's main plus
+# features not released there yet. Other branches and pull requests never
+# release. This file isn't meant for upstream, so start branches for upstream
+# pull requests from upstream's main, not from this one.
 #
 # Unsigned, so not for the Terraform Registry. The tag is created with
 # GITHUB_TOKEN, which doesn't trigger release.yml.
@@ -8,12 +9,12 @@ name: Fork release
 
 on:
   push:
-    branches: [fork-builds]
+    branches: [main]
 
 permissions: {}
 
 env:
-  # The next upstream patch version. Raise it when the branch moves to a newer
+  # The next upstream patch version. Raise it when main moves to a newer
   # upstream release.
   BASE_VERSION: "0.15.4"
 
@@ -105,6 +106,6 @@ jobs:
           set -euo pipefail
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --draft --prerelease --latest=false --title "$TAG" \
-            --notes "Build of the \`fork-builds\` branch at $GITHUB_SHA. Not an upstream release, and not signed." \
+            --notes "Build of this fork's \`main\` branch at $GITHUB_SHA. Not an upstream release, and not signed." \
             dist/*
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease --latest=false
